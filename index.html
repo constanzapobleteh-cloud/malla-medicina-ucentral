@@ -1,0 +1,133 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Malla Medicina Interactiva Avanzada</title>
+<style>
+body{font-family:Arial;background:#f7fbff;padding:10px}
+h1{text-align:center;font-size:1.6em}
+.controls{display:flex;gap:8px;justify-content:center;flex-wrap:wrap;margin-bottom:15px}
+button{padding:8px 10px;border:none;border-radius:10px;background:#fff3c4}
+.progress-bg{background:#e0e0e0;border-radius:20px;overflow:hidden;margin-bottom:15px}
+.progress{height:18px;width:0%;background:#9ad0ec;font-size:11px;text-align:center}
+.grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(220px,1fr));gap:12px}
+.semester{background:#e6f4f9;border-radius:14px;padding:10px}
+.semester h2{text-align:center;background:#fff3c4;border-radius:10px;padding:5px;font-size:1em}
+.course{background:#eef8fb;margin:6px 0;padding:10px;border-radius:10px;cursor:pointer;position:relative;font-size:0.9em;transition:0.2s}
+.course.locked{background:#f0f0f0;color:#aaa}
+.course.approved{text-decoration:line-through;background:#d9f2f7}
+.course.failed{background:#fbeaea}
+.course.highlight{outline:3px solid #ffd86b}
+
+.planner{background:#fff;border-radius:12px;padding:10px;margin-top:15px}
+.planner select{width:100%;padding:6px;margin-bottom:6px}
+.planner ul{list-style:none;padding:0}
+@media(max-width:600px){h1{font-size:1.3em}.course{font-size:0.85em}}
+</style>
+</head>
+<body>
+
+<h1>Malla Medicina – Seguimiento Académico</h1>
+
+<div class="controls">
+<button onclick="exportPDF()">📄 PDF</button>
+<button onclick="resetAll()">🔄 Reiniciar</button>
+</div>
+
+<div class="progress-bg"><div class="progress" id="progress">0%</div></div>
+
+<div class="grid" id="grid"></div>
+
+<div class="planner">
+<h3>📅 Planificador de semestre</h3>
+<select id="semesterSelect"></select>
+<ul id="plannerList"></ul>
+</div>
+
+<script src="https://cdnjs.cloudflare.com/ajax/libs/html2pdf.js/0.10.1/html2pdf.bundle.min.js"></script>
+<script>
+const data=[
+{sem:'Semestre 1',courses:[['intro','Introducción a la Profesión Médica',[]],['anato1','Anatomía I',[]],['bio','Biología Celular y Genética',[]],['quim','Química',[]],['mate','Matemáticas y Física',[]],['ing1','Inglés I',[]]]},
+{sem:'Semestre 2',courses:[['anato2','Anatomía II',['anato1']],['histo','Histología y Embriología',['bio']],['bioq','Bioquímica',['quim']],['ing2','Inglés II',['ing1']]]},
+{sem:'Semestre 3',courses:[['fisio1','Fisiología I',['anato2','bioq']],['inmuno','Inmunología',['histo']],['bioest','Bioestadística',['mate']],['ing3','Inglés III',['ing2']]]},
+{sem:'Semestre 4',courses:[['fisio2','Fisiología II',['fisio1']],['micro','Microbiología',['inmuno']],['epi','Epidemiología',['bioest']],['ing4','Inglés IV',['ing3']]]},
+{sem:'Semestre 5',courses:[['semi1','Semiología I',['fisio2']],['farm','Farmacología General',['bioq']],['saludpub','Salud Pública',['epi']]]},
+{sem:'Semestre 6',courses:[['semi2','Semiología II',['semi1']],['fisiopat1','Fisiopatología Clínica I',['fisio2']],['farmcli','Farmacología Clínica',['farm']]]},
+{sem:'Semestre 7',courses:[['int1','Integrado Clínico I',['semi2','fisiopat1']],['neuro','Neurología',['fisiopat1']]]},
+{sem:'Semestre 8',courses:[['int2','Integrado Clínico II',['int1']],['urg','Medicina de Urgencias',['int1']]]},
+{sem:'Semestre 9',courses:[['int3','Integrado Clínico III',['int2']],['onco','Oncología y Cuidados Paliativos',['int2']]]},
+{sem:'Semestre 10',courses:[['gop1','Integrado Gineco-Obstetricia-Pediatría',['int3']]]},
+{sem:'Internado',courses:[['internado','Internado Médico',['gop1']]]}
+];
+
+const grid=document.getElementById('grid');
+const progress=document.getElementById('progress');
+const semesterSelect=document.getElementById('semesterSelect');
+const plannerList=document.getElementById('plannerList');
+let state=JSON.parse(localStorage.getItem('mallaState')||'{}');
+
+function save(){localStorage.setItem('mallaState',JSON.stringify(state));}
+
+function render(){
+ data.forEach(s=>{
+  semesterSelect.innerHTML+=`<option>${s.sem}</option>`;
+  const div=document.createElement('div');div.className='semester';div.innerHTML=`<h2>${s.sem}</h2>`;
+  s.courses.forEach(c=>{
+   const d=document.createElement('div');d.className='course';d.dataset.id=c[0];d.dataset.prereq=c[2].join(',');
+   if(c[2].length)d.classList.add('locked');
+   if(state[c[0]]==='approved')d.classList.add('approved');
+   if(state[c[0]]==='failed')d.classList.add('failed');
+   d.innerHTML=`${c[1]}`;
+   d.onmouseenter=()=>highlight(c[2],true);
+   d.onmouseleave=()=>highlight(c[2],false);
+   d.onclick=e=>toggle(d,e);
+   div.appendChild(d);
+  });grid.appendChild(div);
+ });update();}
+
+function toggle(el){
+ if(el.classList.contains('locked')) return;
+ if(el.classList.contains('approved')){
+  el.classList.remove('approved');
+  delete state[el.dataset.id];
+ } else {
+  el.classList.add('approved');
+  state[el.dataset.id]='approved';
+ }
+ save();
+ update();
+}
+ else if(e.target.textContent.includes('✖')){state[el.dataset.id]='failed';}
+ else{delete state[el.dataset.id];}
+ save();update();}
+
+function update(){
+ document.querySelectorAll('.course').forEach(c=>{
+  const prereq=c.dataset.prereq?c.dataset.prereq.split(','):[];
+  if(prereq.length){
+   const ok=prereq.every(p=>state[p]==='approved');
+   c.classList.toggle('locked',!ok);
+  }
+ });
+ const all=document.querySelectorAll('.course').length;
+ const done=Object.values(state).filter(v=>v==='approved').length;
+ const pct=Math.round(done/all*100);progress.style.width=pct+'%';progress.textContent=pct+'%';
+ plannerList.innerHTML='';
+ const sel=semesterSelect.value;
+ data.find(s=>s.sem===sel).courses.forEach(c=>{
+  if(state[c[0]]!=='approved'){
+   const li=document.createElement('li');li.textContent=c[1];plannerList.appendChild(li);
+  }
+ });}
+
+semesterSelect.onchange=update;
+
+function highlight(list,on){list.forEach(id=>{const e=document.querySelector(`[data-id='${id}']`);if(e)e.classList.toggle('highlight',on);});}
+function exportPDF(){html2pdf().from(document.body).save('Malla_Medicina.pdf');}
+function resetAll(){localStorage.clear();location.reload();}
+
+render();
+</script>
+</body>
+</html>
